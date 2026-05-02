@@ -12,8 +12,8 @@ from gnome_journal.models import Activity, ActivityType, EventType
 
 logger = logging.getLogger(__name__)
 
-ZG_DBUS_NAME = "org.gnome.zeitgeist"
-ZG_DBUS_PATH = "/org/gnome/zeitgeist"
+ZG_DBUS_NAME = "org.gnome.zeitgeist.Engine"
+ZG_DBUS_PATH = "/org/gnome/zeitgeist/log/activity"
 ZG_DBUS_INTERFACE = "org.gnome.zeitgeist.Log"
 
 
@@ -92,16 +92,16 @@ class ZeitgeistClient:
             until = datetime.now()
 
         try:
-            result = self._proxy.QueryEvents(
-                since.strftime("%Y-%m-%dT%H:%M:%S"),
-                until.strftime("%Y-%m-%dT%H:%M:%S"),
-                [],
-                "",
-                0,
-                limit,
+            # Query ALL events (wide range)
+            result = self._proxy.FindEvents(
+                dbus.Struct((0, 9999999999999999), signature='(xx)'),
+                dbus.Array([], signature='s'),
+                0, limit, 0
             )
             return self._parse_events(result)
         except DBusException as e:
+            logger.error(f"Failed to query events: {e}")
+            return []
             logger.error(f"Failed to query events: {e}")
             return []
 
@@ -120,23 +120,65 @@ class ZeitgeistClient:
 
     def _convert_event(self, event_data) -> Optional[Activity]:
         """Convert a single Zeitgeist event to Activity."""
-        if not event_data or len(event_data) < 5:
+        if not event_data:
             return None
 
-        event_id = str(event_data[0])
-        timestamp = event_data[1]
-        subject = event_data[2] if len(event_data) > 2 else {}
-        event_type = event_data[3] if len(event_data) > 3 else "accessed"
-
-        if not isinstance(subject, dict):
-            subject = {"uri": str(subject)}
-
-        uri = subject.get("uri", "")
-        uri_type = subject.get("uri-type", "unknown")
-        manifest = subject.get("manifest", "")
-
-        activity_type = self._determine_activity_type(uri, uri_type, manifest)
-        title = self._extract_title(uri, manifest)
+        try:
+            # Zeitgeist event: (subjects, actors, event_type, ..., application, ...)
+            # Each subject is an array: [uri, uri_type, nfo_class, origin, mime, manifest, ...]
+            event_tuple = event_data
+            
+            # Subjects array
+            if len(event_tuple) < 1 or not event_tuple[0]:
+                return None
+            subjects = event_tuple[0]
+            
+            # Get first subject
+            if not subjects or len(subjects) < 1:
+                return None
+            subject_data = subjects[0]
+            if not subject_data or len(subject_data) < 1:
+                return None
+                
+            # Extract subject data
+            subject = subject_data[0]  # uri
+            uri = str(subject) if subject else ""
+            
+            # Event timestamp (in microseconds)
+            timestamp_value = event_data[1]
+            if isinstance(timestamp_value, (int,)):
+                timestamp = datetime.fromtimestamp(timestamp_value / 1000000)
+            else:
+                timestamp = datetime.now()
+            
+            # Event type from URI (e.g., zg#AccessEvent)
+            event_type_uri = ""
+            if len(event_tuple) >= 3:
+                event_type_uri = str(event_tuple[2])
+            
+            # Application
+            app_name = ""
+            if len(event_tuple) >= 5:
+                app_name = str(event_tuple[4])
+            
+            if not uri:
+                return None
+            
+            activity_type = self._determine_activity_type(uri, "", "")
+            title = self._extract_title(uri, "")
+            
+            return Activity(
+                id=uri,
+                activity_type=activity_type,
+                title=title,
+                uri=uri,
+                timestamp=timestamp,
+                event_type=EventType.ACCESSED,
+                app_name=app_name,
+            )
+        except Exception as e:
+            logger.debug(f"Failed to convert event: {e}")
+            return None
 
         return Activity(
             id=event_id,
