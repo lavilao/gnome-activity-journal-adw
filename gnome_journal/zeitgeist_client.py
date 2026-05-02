@@ -125,50 +125,54 @@ class ZeitgeistClient:
 
         try:
             # Zeitgeist event: (subjects, actors, event_type, ..., application, ...)
-            # Each subject is an array: [uri, uri_type, nfo_class, origin, mime, manifest, ...]
+            # subjects is an array of arrays
+            # Each subject: [uri, uri_type, nfo_class, origin, mime, manifest, ...]
+            
             event_tuple = event_data
             
-            # Subjects array
-            if len(event_tuple) < 1 or not event_tuple[0]:
+            # subjects are in index 1
+            if len(event_tuple) < 2 or not event_tuple[1]:
                 return None
-            subjects = event_tuple[0]
             
-            # Get first subject
+            subjects = event_tuple[1]
             if not subjects or len(subjects) < 1:
                 return None
-            subject_data = subjects[0]
-            if not subject_data or len(subject_data) < 1:
+            
+            # First subject is the array
+            subject_arr = subjects[0]
+            if not subject_arr or len(subject_arr) < 1:
                 return None
-                
-            # Extract subject data
-            subject = subject_data[0]  # uri
+            
+            # Subject data: [uri, uri_type, nfo_class, origin, mime, manifest, ...]
+            subject = subject_arr[0]  # uri
             uri = str(subject) if subject else ""
             
-            # Event timestamp (in microseconds)
-            timestamp_value = event_data[1]
-            if isinstance(timestamp_value, (int,)):
-                timestamp = datetime.fromtimestamp(timestamp_value / 1000000)
-            else:
-                timestamp = datetime.now()
+            # Title/manifest is at index 5
+            manifest = str(subject_arr[5]) if len(subject_arr) > 5 else ""
+            if not manifest:
+                manifest = str(subject_arr[0]) if subject_arr else ""
             
-            # Event type from URI (e.g., zg#AccessEvent)
-            event_type_uri = ""
-            if len(event_tuple) >= 3:
-                event_type_uri = str(event_tuple[2])
+            # Event metadata in index 0
+            event_info = event_tuple[0] if len(event_tuple) >= 1 else []
+            event_id = str(event_info[0]) if len(event_info) > 0 else "0"
+            timestamp_value = int(event_info[1]) if len(event_info) > 1 else 0
             
-            # Application
+            # Timestamp in microseconds
+            timestamp = datetime.fromtimestamp(timestamp_value / 1000000)
+            
+            # Application from index 4
             app_name = ""
-            if len(event_tuple) >= 5:
-                app_name = str(event_tuple[4])
+            if len(event_info) >= 5:
+                app_name = str(event_info[4])
             
             if not uri:
                 return None
             
             activity_type = self._determine_activity_type(uri, "", "")
-            title = self._extract_title(uri, "")
+            title = self._extract_title(uri, manifest)
             
             return Activity(
-                id=uri,
+                id=event_id,
                 activity_type=activity_type,
                 title=title,
                 uri=uri,
