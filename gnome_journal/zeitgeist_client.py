@@ -55,11 +55,7 @@ class ZeitgeistClient:
 
         try:
             self._bus = dbus.SessionBus()
-            obj = self._bus.get_object(
-                ZG_DBUS_NAME,
-                ZG_DBUS_PATH,
-                dbus_interface=ZG_DBUS_INTERFACE
-            )
+            obj = self._bus.get_object(ZG_DBUS_NAME, ZG_DBUS_PATH)
             self._proxy = dbus.Interface(obj, ZG_DBUS_INTERFACE)
             self._state = ConnectionState.CONNECTED
             logger.info("Connected to Zeitgeist")

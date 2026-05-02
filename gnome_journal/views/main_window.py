@@ -33,7 +33,6 @@ class MainWindow(Adw.ApplicationWindow):
 
         split_view.set_sidebar(sidebar)
         split_view.set_content(content)
-        split_view.set_preferred_sidebar_width(220, 280)
         
         self.split_view = split_view
         self.set_content(split_view)
@@ -58,7 +57,9 @@ class MainWindow(Adw.ApplicationWindow):
         date_groups = ["Today", "Yesterday", "This Week", "This Month", "Older"]
         for label in date_groups:
             row = Adw.ActionRow(title=label)
-            row.set_icon(Gtk.Image.new_from_icon_name("view-list-symbolic", Gtk.IconSize.SMALL_TOOLBAR))
+            icon = Gtk.Image.new_from_icon_name("view-list-symbolic")
+            icon.set_icon_size(Gtk.IconSize(2))
+            row.add_prefix(icon)
             row.set_activatable(True)
             list_box.append(row)
 
@@ -120,7 +121,8 @@ class MainWindow(Adw.ApplicationWindow):
         empty_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         empty_box.set_halign(Gtk.Align.CENTER)
         empty_box.set_valign(Gtk.Align.CENTER)
-        empty_box.append(Gtk.Image.new_from_icon_name("activity-symbolic", Gtk.IconSize.DIALOG))
+        empty_box.append(Gtk.Image.new_from_icon_name("activity-symbolic"))
+        empty_box.get_last_child().set_icon_size(Gtk.IconSize(1))
         empty_box.append(Gtk.Label(label="No activities found"))
         empty_box.set_visible(False)
         self._empty_view = empty_box
@@ -188,7 +190,9 @@ class MainWindow(Adw.ApplicationWindow):
             "application": "application-x-executable-symbolic",
         }
         icon_name = icon_map.get(activity.activity_type.value, "dialog-information-symbolic")
-        row.set_icon(Gtk.Image.new_from_icon_name(icon_name, Gtk.IconSize.BUTTON))
+        icon = Gtk.Image.new_from_icon_name(icon_name)
+        icon.set_icon_size(Gtk.IconSize(2))
+        row.add_prefix(icon)
 
         return row
 

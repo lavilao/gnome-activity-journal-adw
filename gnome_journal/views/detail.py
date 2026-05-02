@@ -97,7 +97,9 @@ class ActivityDetailSheet(Adw.NavigationPage):
         }
 
         icon_name = icon_map.get(self.activity.activity_type, "dialog-information-symbolic")
-        return Gtk.Image.new_from_icon_name(icon_name, Gtk.IconSize.DIALOG)
+        icon = Gtk.Image.new_from_icon_name(icon_name)
+        icon.set_icon_size(Gtk.IconSize(1))
+        return icon
 
     def _on_open_clicked(self, button):
         """Open the activity."""

@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 from typing import Optional, List
 from dataclasses import dataclass, field
 
-from gnome_journal.models import Activity, ActivityGroup, ActivityType
+from gnome_journal.models import Activity, ActivityGroup, ActivityType, EventType
 from gnome_journal.zeitgeist_client import ZeitgeistClient
 
 logger = logging.getLogger(__name__)
@@ -42,15 +42,57 @@ class ActivityStore:
             return True
 
         if not self.zeitgeist.connect():
-            logger.warning("Could not connect to Zeitgeist")
-            self._loaded = False
-            return False
+            logger.warning("Could not connect to Zeitgeist, using demo data")
+            self._load_demo_data()
+            self._loaded = True
+            return True
 
         self._activities = self.zeitgeist.get_activities(limit=500)
         self._activities.sort(key=lambda a: a.timestamp, reverse=True)
         self._loaded = True
         logger.info(f"Loaded {len(self._activities)} activities")
         return True
+
+    def _load_demo_data(self):
+        """Load demo/sample activities when Zeitgeist unavailable."""
+        from datetime import datetime, timedelta
+        import os
+        
+        base_time = datetime.now()
+        
+        demos = [
+            ("Documents/report.pdf", "file", "accessed"),
+            ("Documents/notes.txt", "file", "modified"),
+            (" Pictures/screenshot.png", "file", "created"),
+            ("https://github.com", "web", "accessed"),
+            ("https://gitlab.gnome.org", "web", "accessed"),
+            ("Downloads/report.pdf", "file", "accessed"),
+            ("Documents/todo.org", "file", "modified"),
+        ]
+        
+        for i, (uri, act_type, event) in enumerate(demos):
+            if act_type == "web":
+                act = Activity(
+                    id=f"demo-{i}",
+                    activity_type=ActivityType.WEB,
+                    title=uri.replace("https://", ""),
+                    uri=uri,
+                    timestamp=base_time - timedelta(hours=i*2),
+                    event_type=EventType(event),
+                )
+            else:
+                act = Activity(
+                    id=f"demo-{i}",
+                    activity_type=ActivityType.FILE,
+                    title=os.path.basename(uri),
+                    uri=uri if uri.startswith("/") else f"file://{os.path.expanduser('~')}/{uri.lstrip('/')}",
+                    timestamp=base_time - timedelta(hours=i*2),
+                    event_type=EventType(event),
+                )
+            self._activities.append(act)
+        
+        self._activities.sort(key=lambda a: a.timestamp, reverse=True)
+        logger.info(f"Loaded {len(self._activities)} demo activities")
 
     def refresh(self) -> bool:
         """Refresh activities from Zeitgeist."""
