@@ -23,9 +23,18 @@ class MainWindow(Adw.ApplicationWindow):
 
         self._setup_ui()
         self._load_data()
+        
+        # Set window properties
+        self.set_title("Activity Journal")
+        self.set_default_size(900, 600)
 
     def _setup_ui(self):
         """Setup the UI components."""
+        # Header with window controls
+        header = Gtk.HeaderBar()
+        header.set_show_title_buttons(True)
+        self.set_titlebar(header)
+        
         split_view = Adw.NavigationSplitView()
         
         sidebar = self._create_sidebar()

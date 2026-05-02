@@ -33,14 +33,6 @@ class Application(Adw.Application):
             activity_store=self.activity_store,
             tag_service=self.tag_service,
         )
-        
-        # Add header bar with window controls
-        header = Gtk.HeaderBar()
-        header.set_show_title_buttons(True)
-        
-        window.set_titlebar(header)
-        window.set_title("Activity Journal")
-        
         window.set_application(app)
         window.present()
 
