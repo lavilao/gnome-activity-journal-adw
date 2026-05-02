@@ -1,171 +1,151 @@
-"""Activity data store and management."""
+"""Activity loading, grouping, and filtering."""
+
+from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta
-from typing import Optional, List
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from pathlib import Path
+from urllib.parse import quote
+from xml.etree import ElementTree
 
 from gnome_journal.models import Activity, ActivityGroup, ActivityType, EventType
 from gnome_journal.zeitgeist_client import ZeitgeistClient
 
-logger = logging.getLogger(__name__)
+log = logging.getLogger(__name__)
 
 
 @dataclass
 class ActivityStore:
-    """Store and manage activity data."""
+    zeitgeist: ZeitgeistClient = field(default_factory=ZeitgeistClient)
+    activities: list[Activity] = field(default_factory=list)
+    using_fallback: bool = False
+    last_error: str = ""
 
-    _activities: List[Activity] = field(default_factory=list)
-    _zeitgeist: Optional[ZeitgeistClient] = field(default=None, repr=False)
-    _loaded: bool = field(default=False, repr=False)
-
-    @property
-    def activities(self) -> list[Activity]:
-        """Get all activities."""
-        return self._activities
-
-    @property
-    def is_loaded(self) -> bool:
-        """Check if data is loaded."""
-        return self._loaded
-
-    @property
-    def zeitgeist(self) -> ZeitgeistClient:
-        """Get Zeitgeist client."""
-        if self._zeitgeist is None:
-            self._zeitgeist = ZeitgeistClient()
-        return self._zeitgeist
-
-    def load(self, force: bool = False) -> bool:
-        """Load activities from Zeitgeist."""
-        if self._loaded and not force:
+    def load(self, *, force: bool = False, days: int = 30, limit: int = 500) -> bool:
+        if self.activities and not force:
             return True
 
-        if not self.zeitgeist.connect():
-            logger.warning("Could not connect to Zeitgeist, using demo data")
-            self._load_demo_data()
-            self._loaded = True
-            return True
+        since = datetime.now() - timedelta(days=days)
+        self.using_fallback = False
+        self.last_error = ""
 
-        self._activities = self.zeitgeist.get_activities(limit=500)
-        self._activities.sort(key=lambda a: a.timestamp, reverse=True)
-        self._loaded = True
-        logger.info(f"Loaded {len(self._activities)} activities")
+        try:
+            self.activities = self.zeitgeist.find_events(since=since, limit=limit)
+        except Exception as exc:
+            self.last_error = str(exc)
+            log.warning("Zeitgeist unavailable: %s", exc)
+            self.activities = []
+
+        if not self.activities:
+            self.using_fallback = True
+            self.activities = load_recent_file_fallback(limit=limit)
+
+        self.activities.sort(key=lambda activity: activity.timestamp, reverse=True)
         return True
 
-    def _load_demo_data(self):
-        """Load demo/sample activities when Zeitgeist unavailable."""
-        from datetime import datetime, timedelta
-        import os
-        
-        base_time = datetime.now()
-        
-        demos = [
-            ("Documents/report.pdf", "file", "accessed"),
-            ("Documents/notes.txt", "file", "modified"),
-            (" Pictures/screenshot.png", "file", "created"),
-            ("https://github.com", "web", "accessed"),
-            ("https://gitlab.gnome.org", "web", "accessed"),
-            ("Downloads/report.pdf", "file", "accessed"),
-            ("Documents/todo.org", "file", "modified"),
-        ]
-        
-        for i, (uri, act_type, event) in enumerate(demos):
-            if act_type == "web":
-                act = Activity(
-                    id=f"demo-{i}",
-                    activity_type=ActivityType.WEB,
-                    title=uri.replace("https://", ""),
-                    uri=uri,
-                    timestamp=base_time - timedelta(hours=i*2),
-                    event_type=EventType(event),
-                )
-            else:
-                act = Activity(
-                    id=f"demo-{i}",
-                    activity_type=ActivityType.FILE,
-                    title=os.path.basename(uri),
-                    uri=uri if uri.startswith("/") else f"file://{os.path.expanduser('~')}/{uri.lstrip('/')}",
-                    timestamp=base_time - timedelta(hours=i*2),
-                    event_type=EventType(event),
-                )
-            self._activities.append(act)
-        
-        self._activities.sort(key=lambda a: a.timestamp, reverse=True)
-        logger.info(f"Loaded {len(self._activities)} demo activities")
-
     def refresh(self) -> bool:
-        """Refresh activities from Zeitgeist."""
         return self.load(force=True)
 
-    def group_by_date(self) -> list[ActivityGroup]:
-        """Group activities by date."""
-        groups: dict[str, ActivityGroup] = {}
+    def filtered(
+        self,
+        query: str = "",
+        activity_type: ActivityType | None = None,
+    ) -> list[Activity]:
+        query = query.casefold().strip()
+        result = self.activities
 
-        for activity in self._activities:
-            date_key = activity.timestamp.strftime("%Y-%m-%d")
+        if activity_type:
+            result = [item for item in result if item.activity_type == activity_type]
 
-            if date_key not in groups:
-                groups[date_key] = ActivityGroup(
-                    title=self._get_group_title(activity.timestamp),
-                    date=activity.timestamp,
-                    activities=[]
-                )
+        if query:
+            result = [
+                item
+                for item in result
+                if query in item.title.casefold()
+                or query in item.uri.casefold()
+                or query in item.actor.casefold()
+                or query in item.mime_type.casefold()
+            ]
 
-            groups[date_key].activities.append(activity)
-
-        result = list(groups.values())
-        result.sort(key=lambda g: g.date, reverse=True)
         return result
 
-    def _get_group_title(self, dt: datetime) -> str:
-        """Get human-readable group title."""
-        now = datetime.now()
-        today = now.strftime("%Y-%m-%d")
-        yesterday = (now - timedelta(days=1)).strftime("%Y-%m-%d")
-        week_ago = now - timedelta(days=7)
+    def grouped(self, activities: list[Activity]) -> list[ActivityGroup]:
+        groups: dict[str, ActivityGroup] = {}
+        for activity in activities:
+            key = activity.timestamp.strftime("%Y-%m-%d")
+            if key not in groups:
+                groups[key] = ActivityGroup(
+                    title=group_title(activity.timestamp),
+                    date=activity.timestamp,
+                    activities=[],
+                )
+            groups[key].activities.append(activity)
+        return sorted(groups.values(), key=lambda group: group.date, reverse=True)
 
-        date_str = dt.strftime("%Y-%m-%d")
 
-        if date_str == today:
-            return "Today"
-        elif date_str == yesterday:
-            return "Yesterday"
-        elif dt >= week_ago:
-            return "This Week"
-        elif dt.replace(day=1) == now.replace(day=1):
-            return "This Month"
-        else:
-            return "Older"
+def group_title(timestamp: datetime) -> str:
+    today = datetime.now().date()
+    date = timestamp.date()
+    if date == today:
+        return "Today"
+    if date == today - timedelta(days=1):
+        return "Yesterday"
+    if date >= today - timedelta(days=6):
+        return timestamp.strftime("%A")
+    return timestamp.strftime("%B %-d, %Y")
 
-    def filter(
-        self,
-        search_text: str = "",
-        activity_types: Optional[list[ActivityType]] = None,
-        tags: Optional[list[str]] = None,
-    ) -> list[Activity]:
-        """Filter activities."""
-        results = self._activities
 
-        if search_text:
-            search = search_text.lower()
-            results = [a for a in results if search in a.title.lower()]
+def load_recent_file_fallback(limit: int = 200) -> list[Activity]:
+    """Fallback data source using GTK's recently-used XBEL file."""
+    xbel = Path.home() / ".local/share/recently-used.xbel"
+    if not xbel.exists():
+        return []
 
-        if activity_types:
-            results = [a for a in results if a.activity_type in activity_types]
+    try:
+        root = ElementTree.parse(xbel).getroot()
+    except ElementTree.ParseError:
+        return []
 
-        if tags:
-            results = [a for a in results if any(t in a.tags for t in tags)]
+    namespace = {"xbel": "http://www.freedesktop.org/standards/desktop-bookmarks"}
+    activities: list[Activity] = []
+    for index, bookmark in enumerate(root.findall("xbel:bookmark", namespace)):
+        href = bookmark.attrib.get("href", "")
+        if not href.startswith("file://"):
+            continue
 
-        return results
+        modified = bookmark.attrib.get("modified") or bookmark.attrib.get("visited")
+        timestamp = parse_xbel_timestamp(modified)
+        path = Path(href.removeprefix("file://"))
+        title = path.name or href
+        info = bookmark.find("xbel:info", namespace)
+        mime = ""
+        app = ""
+        if info is not None:
+            mime_node = info.find(".//{http://www.freedesktop.org/standards/shared-mime-info}mime-type")
+            if mime_node is not None:
+                mime = mime_node.attrib.get("type", "")
+            app_node = info.find(".//{http://www.freedesktop.org/standards/desktop-bookmarks}application")
+            if app_node is not None:
+                app = app_node.attrib.get("name", "")
 
-    def search(self, query: str) -> list[Activity]:
-        """Search activities by text."""
-        return self.filter(search_text=query)
+        activities.append(
+            Activity(
+                id=f"recent-{index}",
+                activity_type=ActivityType.FILE,
+                title=title,
+                uri=f"file://{quote(str(path))}",
+                timestamp=timestamp,
+                event_type=EventType.ACCESSED,
+                actor=app,
+                mime_type=mime,
+            )
+        )
 
-    def get_by_id(self, activity_id: str) -> Optional[Activity]:
-        """Get activity by ID."""
-        for activity in self._activities:
-            if activity.id == activity_id:
-                return activity
-        return None
+    return sorted(activities, key=lambda item: item.timestamp, reverse=True)[:limit]
+
+
+def parse_xbel_timestamp(value: str | None) -> datetime:
+    if not value:
+        return datetime.fromtimestamp(0)
+    return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone().replace(tzinfo=None)

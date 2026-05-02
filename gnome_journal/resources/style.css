@@ -1,0 +1,57 @@
+window {
+  background: @window_bg_color;
+}
+
+.sidebar-hero {
+  padding: 18px;
+  border-radius: 18px;
+  background: linear-gradient(145deg, alpha(@accent_bg_color, .22), alpha(@card_bg_color, .78));
+  box-shadow: 0 1px 2px alpha(black, .08);
+}
+
+.activity-row {
+  padding: 2px 0;
+}
+
+.timeline-date {
+  color: @accent_color;
+  font-weight: 700;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  font-size: .82em;
+}
+
+.pill {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: alpha(@accent_bg_color, .14);
+  color: @accent_color;
+  font-weight: 700;
+  font-size: .82em;
+}
+
+.preview-card {
+  padding: 24px;
+  border-radius: 22px;
+  background: @card_bg_color;
+  box-shadow: 0 2px 9px alpha(black, .10);
+}
+
+.preview-icon {
+  color: @accent_color;
+}
+
+.image-preview {
+  border-radius: 16px;
+  background: alpha(black, .05);
+}
+
+.text-preview {
+  padding: 12px;
+  border-radius: 14px;
+  background: alpha(@window_fg_color, .05);
+}
+
+.folder-grid {
+  padding: 8px;
+}

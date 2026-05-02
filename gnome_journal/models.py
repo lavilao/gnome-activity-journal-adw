@@ -1,13 +1,15 @@
-"""Data models for GNOME Activity Journal."""
+"""Domain models for activity history."""
 
-from datetime import datetime
-from enum import Enum
+from __future__ import annotations
+
 from dataclasses import dataclass, field
-from typing import Optional
+from datetime import datetime
+from enum import StrEnum
+from pathlib import Path
+from urllib.parse import unquote, urlparse
 
 
-class ActivityType(Enum):
-    """Types of activities tracked by Zeitgeist."""
+class ActivityType(StrEnum):
     FILE = "file"
     WEB = "web"
     EMAIL = "email"
@@ -16,69 +18,72 @@ class ActivityType(Enum):
     UNKNOWN = "unknown"
 
 
-class EventType(Enum):
-    """Types of events recorded by Zeitgeist."""
+class EventType(StrEnum):
     ACCESSED = "accessed"
     CREATED = "created"
     MODIFIED = "modified"
     DELETED = "deleted"
     MOVED = "moved"
+    SENT = "sent"
+    RECEIVED = "received"
 
 
-@dataclass
+@dataclass(frozen=True)
 class Activity:
-    """Represents a single activity entry."""
     id: str
     activity_type: ActivityType
     title: str
     uri: str
     timestamp: datetime
     event_type: EventType = EventType.ACCESSED
-    app_name: Optional[str] = None
-    mime_type: Optional[str] = None
-    tags: list[str] = field(default_factory=list)
-    metadata: dict = field(default_factory=dict)
+    actor: str = ""
+    origin: str = ""
+    mime_type: str = ""
+    text: str = ""
+    metadata: dict[str, str] = field(default_factory=dict)
+
+    @property
+    def subtitle(self) -> str:
+        pieces = [self.display_timestamp]
+        if self.actor:
+            pieces.append(clean_actor_name(self.actor))
+        if self.mime_type:
+            pieces.append(self.mime_type)
+        return " · ".join(p for p in pieces if p)
 
     @property
     def display_timestamp(self) -> str:
-        """Format timestamp for display."""
-        now = datetime.now()
+        now = datetime.now(tz=self.timestamp.tzinfo)
         diff = now - self.timestamp
-
         if diff.total_seconds() < 60:
             return "Just now"
-        elif diff.total_seconds() < 3600:
-            mins = int(diff.total_seconds() / 60)
-            return f"{mins} minute{'s' if mins > 1 else ''} ago"
-        elif diff.days == 0:
-            return self.timestamp.strftime("%I:%M %p")
-        elif diff.days == 1:
+        if diff.total_seconds() < 3600:
+            minutes = int(diff.total_seconds() // 60)
+            return f"{minutes} min ago"
+        if diff.days == 0:
+            return self.timestamp.strftime("%-I:%M %p")
+        if diff.days == 1:
             return "Yesterday"
-        elif diff.days < 7:
+        if diff.days < 7:
             return self.timestamp.strftime("%A")
-        else:
-            return self.timestamp.strftime("%B %d, %Y")
-
-
-@dataclass
-class Tag:
-    """Represents a tag that can be applied to activities."""
-    id: Optional[str] = None
-    name: str = ""
-    color: str = "#6E6E6E"
-    activity_ids: list[str] = field(default_factory=list)
+        return self.timestamp.strftime("%b %-d, %Y")
 
     @property
-    def display_name(self) -> str:
-        """Return name with # prefix for display."""
-        if self.name.startswith("#"):
-            return self.name
-        return f"#{self.name}"
+    def path(self) -> Path | None:
+        if not self.uri.startswith("file://"):
+            return None
+        parsed = urlparse(self.uri)
+        return Path(unquote(parsed.path))
 
 
 @dataclass
 class ActivityGroup:
-    """Groups activities by time period."""
     title: str
     date: datetime
-    activities: list[Activity] = field(default_factory=list)
+    activities: list[Activity]
+
+
+def clean_actor_name(actor: str) -> str:
+    actor = actor.removeprefix("application://")
+    actor = actor.removesuffix(".desktop")
+    return actor.replace("-", " ").title()
